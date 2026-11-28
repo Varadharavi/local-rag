@@ -6,7 +6,7 @@ Generic per-project RAG ingestion CLI (Ollama + ChromaDB). Any project ingests i
 
 ### Issue tracker
 
-Local markdown — issues and specs live as markdown files in `.scratch/`. See `docs/agents/issue-tracker.md`.
+GitHub issues in `Varadharavi/local-rag` (use `gh` CLI). See `docs/agents/issue-tracker.md`.
 
 ### Triage labels
 
