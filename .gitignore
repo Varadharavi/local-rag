@@ -1,0 +1,11 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.eggs/
+
+# Virtual environment
+venv/
+
+# Old central Chroma data (no longer used; per-project DBs live in consumer projects)
+chroma/

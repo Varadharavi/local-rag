@@ -1,0 +1,20 @@
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "rag-service"
+version = "0.1.0"
+description = "Generic per-project RAG ingestion CLI (Ollama + ChromaDB)"
+requires-python = ">=3.10"
+dependencies = [
+    "chromadb>=1.5",
+    "ollama>=0.6",
+    "PyYAML>=6.0",
+]
+
+[project.scripts]
+rag-ingest = "ingest:main"
+
+[tool.setuptools]
+py-modules = ["ingest"]
