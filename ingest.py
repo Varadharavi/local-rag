@@ -36,6 +36,23 @@ DEFAULT_CHUNK_SIZE = 1000
 DEFAULT_CHUNK_OVERLAP = 200
 DEFAULT_EXTENSIONS = (".md", ".markdown", ".txt", ".py", ".json", ".html")
 
+DEFAULT_IGNORE_PATTERNS = (
+    ".git",
+    ".rag",
+    "venv",
+    ".venv",
+    "node_modules",
+    "__pycache__",
+    "*.pyc",
+    "*.pyo",
+    "*.egg-info",
+    ".mypy_cache",
+    ".pytest_cache",
+    ".idea",
+    ".vscode",
+    "chroma",
+)
+
 
 @dataclass(frozen=True)
 class Config:
@@ -213,7 +230,7 @@ def embed_texts(texts: Sequence[str], model: str) -> list[list[float]]:
     return [list(e) for e in response.embeddings]
 
 
-def ingest_project(project_folder: str | Path) -> dict[str, int]:
+def ingest_project(project_folder: str | Path, verbose: bool = False) -> dict[str, int]:
     project_root = Path(project_folder).resolve()
     if not project_root.is_dir():
         raise NotADirectoryError(f"Not a directory: {project_root}")
@@ -222,6 +239,11 @@ def ingest_project(project_folder: str | Path) -> dict[str, int]:
     chroma_dir = rag_dir / CHROMA_DIR
     rag_dir.mkdir(parents=True, exist_ok=True)
     chroma_dir.mkdir(parents=True, exist_ok=True)
+
+    ignore_file = rag_dir / ".ragignore"
+    if not ignore_file.exists():
+        ignore_file.write_text("\n".join(DEFAULT_IGNORE_PATTERNS) + "\n", encoding="utf-8")
+        print(f"info: created {ignore_file} with default ignore patterns", file=sys.stderr)
 
     config = Config.load(rag_dir)
     ignore_patterns = load_ignore_patterns(rag_dir)
@@ -238,12 +260,17 @@ def ingest_project(project_folder: str | Path) -> dict[str, int]:
     stats = {"added": 0, "updated": 0, "skipped": 0, "deleted": 0}
     current_paths: set[str] = set()
 
+    def vprint(msg: str) -> None:
+        if verbose:
+            print(msg, file=sys.stderr)
+
     for path in files:
         rel = str(path.relative_to(project_root))
         current_paths.add(rel)
         digest = sha256_file(path)
         if registry.get(rel) == digest:
             stats["skipped"] += 1
+            vprint(f"{rel}: skipped (unchanged)")
             continue
         was_present = rel in registry
         # Remove stale chunks for this path before re-ingesting (chunk count may change).
@@ -257,13 +284,18 @@ def ingest_project(project_folder: str | Path) -> dict[str, int]:
         if not chunks:
             registry[rel] = digest
             stats["skipped"] += 1
+            vprint(f"{rel}: skipped (no chunks)")
             continue
+        status = "updated" if was_present else "added"
+        vprint(f"{rel}: {status} ({len(chunks)} chunks)")
         embeddings = embed_texts(chunks, config.embedding_model)
         ids = [f"{rel}#{i}" for i in range(len(chunks))]
         metadatas = [{"path": rel, "chunk_index": i} for i in range(len(chunks))]
         collection.upsert(ids=ids, documents=chunks, embeddings=embeddings, metadatas=metadatas)
+        for i in range(len(chunks)):
+            vprint(f"  {rel}#{i}: upserted")
         registry[rel] = digest
-        stats["updated" if was_present else "added"] += 1
+        stats[status] += 1
 
     # Remove chunks for files that no longer exist on disk.
     for rel in list(registry.keys()):
@@ -271,6 +303,7 @@ def ingest_project(project_folder: str | Path) -> dict[str, int]:
             collection.delete(where={"path": rel})
             del registry[rel]
             stats["deleted"] += 1
+            vprint(f"{rel}: removed (source deleted)")
 
     save_registry(rag_dir, registry)
     return stats
@@ -284,10 +317,16 @@ def main(argv: Sequence[str] | None = None) -> int:
         "project_folder",
         help="Path to the project folder to ingest.",
     )
+    parser.add_argument(
+        "-v",
+        "--verbose",
+        action="store_true",
+        help="Print per-file and per-chunk progress to stderr.",
+    )
     args = parser.parse_args(argv)
 
     try:
-        stats = ingest_project(args.project_folder)
+        stats = ingest_project(args.project_folder, verbose=args.verbose)
     except Exception as exc:  # surface any failure cleanly to the CLI user
         print(f"error: {exc}", file=sys.stderr)
         return 1
